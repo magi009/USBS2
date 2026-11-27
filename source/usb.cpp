@@ -3,6 +3,12 @@
 #include "log.h"
 #include <cstring>
 
+#ifdef __SWITCH2__
+#define PRODUCT_NAME "Switch 2 (USBS2)"
+#else
+#define PRODUCT_NAME "Switch (USBS2)"
+#endif
+
 namespace usb {
 
 // Última llamada al sistema USB de cada hilo (para saber dónde se queda colgado).
@@ -134,10 +140,52 @@ static void setup_watch(void *) {
     }
 }
 
+// Textos, descriptores de dispositivo y BOS.
+static Result set_device_descs() {
+    Result rc;
+    static const u16 langs[1] = {0x0409};
+    u8 iManufacturer, iProduct, iSerial;
+    TRY(usbDsAddUsbLanguageStringDescriptor(nullptr, langs, 1));
+    TRY(usbDsAddUsbStringDescriptor(&iManufacturer, "Nintendo"));
+    TRY(usbDsAddUsbStringDescriptor(&iProduct, PRODUCT_NAME));
+    TRY(usbDsAddUsbStringDescriptor(&iSerial, "USBS2-0001"));
+
+    usb_device_descriptor dev{};
+    dev.bLength = USB_DT_DEVICE_SIZE;
+    dev.bDescriptorType = USB_DT_DEVICE;
+    dev.bcdUSB = 0x0110;
+    dev.bMaxPacketSize0 = 0x40;
+    dev.idVendor = 0x057E;
+    dev.idProduct = 0x201D;
+    dev.bcdDevice = 0x0100;
+    dev.iManufacturer = iManufacturer;
+    dev.iProduct = iProduct;
+    dev.iSerialNumber = iSerial;
+    dev.bNumConfigurations = 1;
+    TRY(usbDsSetUsbDeviceDescriptor(UsbDeviceSpeed_Full, &dev));
+    dev.bcdUSB = 0x0200;
+    TRY(usbDsSetUsbDeviceDescriptor(UsbDeviceSpeed_High, &dev));
+    dev.bcdUSB = 0x0300;
+    dev.bMaxPacketSize0 = 0x09;
+    TRY(usbDsSetUsbDeviceDescriptor(UsbDeviceSpeed_Super, &dev));
+
+    static const u8 bos[0x16] = {
+        0x05, 0x0F, 0x16, 0x00, 0x02,
+        0x07, 0x10, 0x02, 0x02, 0x00, 0x00, 0x00,
+        0x0A, 0x10, 0x03, 0x00, 0x0E, 0x00, 0x03, 0x00, 0x00, 0x00,
+    };
+    TRY(usbDsSetBinaryObjectStore(bos, sizeof(bos)));
+    return 0;
+}
+
 Result init(std::atomic<bool> *quit_flag) {
     g_quit = quit_flag;
     Result rc;
     TRY(usbDsInitialize());
+#ifndef __SWITCH2__
+    // Switch 1: orden de libnx (usbComms/libhaze): textos y descriptores antes de la interfaz.
+    TRY(set_device_descs());
+#endif
 
     // Switch 2: la interfaz se registra ANTES de cualquier descriptor del
     // dispositivo; si se ponen primero los textos/descriptores (orden de la
@@ -166,38 +214,9 @@ Result init(std::atomic<bool> *quit_flag) {
     TRY(usbDsInterface_RegisterEndpoint(g_intf, &g_ep_irq, addr_irq));
     TRY(usbDsInterface_EnableInterface(g_intf));
 
-    static const u16 langs[1] = {0x0409};
-    u8 iManufacturer, iProduct, iSerial;
-    TRY(usbDsAddUsbLanguageStringDescriptor(nullptr, langs, 1));
-    TRY(usbDsAddUsbStringDescriptor(&iManufacturer, "Nintendo"));
-    TRY(usbDsAddUsbStringDescriptor(&iProduct, "Switch 2 (USBS2)"));
-    TRY(usbDsAddUsbStringDescriptor(&iSerial, "USBS2-0001"));
-
-    usb_device_descriptor dev{};
-    dev.bLength = USB_DT_DEVICE_SIZE;
-    dev.bDescriptorType = USB_DT_DEVICE;
-    dev.bcdUSB = 0x0110;
-    dev.bMaxPacketSize0 = 0x40;
-    dev.idVendor = 0x057E;
-    dev.idProduct = 0x201D;
-    dev.bcdDevice = 0x0100;
-    dev.iManufacturer = iManufacturer;
-    dev.iProduct = iProduct;
-    dev.iSerialNumber = iSerial;
-    dev.bNumConfigurations = 1;
-    TRY(usbDsSetUsbDeviceDescriptor(UsbDeviceSpeed_Full, &dev));
-    dev.bcdUSB = 0x0200;
-    TRY(usbDsSetUsbDeviceDescriptor(UsbDeviceSpeed_High, &dev));
-    dev.bcdUSB = 0x0300;
-    dev.bMaxPacketSize0 = 0x09;
-    TRY(usbDsSetUsbDeviceDescriptor(UsbDeviceSpeed_Super, &dev));
-
-    static const u8 bos[0x16] = {
-        0x05, 0x0F, 0x16, 0x00, 0x02,
-        0x07, 0x10, 0x02, 0x02, 0x00, 0x00, 0x00,
-        0x0A, 0x10, 0x03, 0x00, 0x0E, 0x00, 0x03, 0x00, 0x00, 0x00,
-    };
-    TRY(usbDsSetBinaryObjectStore(bos, sizeof(bos)));
+#ifdef __SWITCH2__
+    TRY(set_device_descs());
+#endif
     TRY(usbDsEnable());
     if (R_SUCCEEDED(threadCreate(&g_setup_thread, setup_watch, nullptr, nullptr, 0x4000, 0x2C, -2)) &&
         R_SUCCEEDED(threadStart(&g_setup_thread)))

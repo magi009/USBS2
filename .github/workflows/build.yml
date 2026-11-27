@@ -1,4 +1,4 @@
-name: Compilar USBS2.nro (Switch 2 / ounce-devkit)
+name: Compilar USBS2 (Switch 2 y Switch 1)
 
 on:
   push:
@@ -26,26 +26,33 @@ jobs:
             echo "Aplicando $p"; git apply "$p"
           done
           make -j$(nproc) && make install
+          # libnx para Switch 1 desde las mismas fuentes (V1/V2, Lite, OLED)
+          make clean && make -j$(nproc) switch1 && make install-switch1
       - name: Compilar
         run: |
           make -j$(nproc)
           make -C probe -j$(nproc)
           cp probe/usbprobe.nro .
+          make -j$(nproc) PLATFORM=switch1
       - uses: actions/upload-artifact@v4
         with:
           name: USBS2
           path: |
             USBS2.nro
             USBS2.elf
+            USBS2-Switch1.nro
+            USBS2-Switch1.elf
             usbprobe.nro
       - name: Publicar en Releases (ultima version)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: USBS2 (ultima compilacion, Switch 2)
+          name: USBS2 (ultima compilacion, Switch 2 y Switch 1)
           prerelease: true
           files: |
             USBS2.nro
             USBS2.elf
+            USBS2-Switch1.nro
+            USBS2-Switch1.elf
             usbprobe.nro

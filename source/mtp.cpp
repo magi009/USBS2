@@ -23,6 +23,12 @@
 #include <fcntl.h>
 #include <sys/statvfs.h>
 
+#ifdef __SWITCH2__
+#define CONSOLE_NAME "Switch 2"
+#else
+#define CONSOLE_NAME "Switch"
+#endif
+
 namespace mtp {
 
 // ---------------- constantes MTP ----------------
@@ -636,7 +642,7 @@ static bool op_device_info(const Cmd &c) {
     w.a16({});
     w.a16({FMT_Undefined, FMT_Association});
     w.str("Nintendo");
-    w.str("Switch 2 (USBS2)");
+    w.str(CONSOLE_NAME " (USBS2)");
     w.str("1.0");
     w.str("USBS2-0001");
     return send_data(c, w.v) && send_response(c.tid, RC_OK);
@@ -1257,11 +1263,11 @@ static bool op_dev_prop(const Cmd &c) {
         w.u16_(DPROP_FriendlyName);
         w.u16_(DT_STR);
         w.u8_(0);
-        w.str("Switch 2");
-        w.str("Switch 2");
+        w.str(CONSOLE_NAME);
+        w.str(CONSOLE_NAME);
         w.u8_(0);
     } else {
-        w.str("Switch 2");
+        w.str(CONSOLE_NAME);
     }
     return send_data(c, w.v) && send_response(c.tid, RC_OK);
 }

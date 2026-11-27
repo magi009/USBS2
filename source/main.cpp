@@ -15,7 +15,12 @@
 #include "usb.h"
 #include "saves.h"
 
-#define APP_VER "1.10.0"
+#define APP_VER "1.11.0"
+#ifdef __SWITCH2__
+#define CONSOLE_NAME "Switch 2"
+#else
+#define CONSOLE_NAME "Switch"
+#endif
 
 // Lee usb!usb30_force_enabled: 0/1, o -1 si no se puede.
 static int read_usb3() {
@@ -123,7 +128,14 @@ int main(int, char **) {
     int usb3 = read_usb3();
     if (usb3 >= 0) log_write("    ajuste usb!usb30_force_enabled = %d", usb3);
     log_write("[4] iniciando USB (usb:ds)...");
-    Result rc = mtp::start(&quit);
+    Result rc;
+#ifndef __SWITCH2__
+    if (hosversionBefore(5, 0, 0)) {
+        log_write("    firmware anterior a 5.0.0: no compatible");
+        rc = MAKERESULT(Module_Libnx, LibnxError_IncompatSysVer);
+    } else
+#endif
+    rc = mtp::start(&quit);
     log_write("    resultado USB: 0x%X", rc);
     if (R_FAILED(rc) && !g_log_verbose) log_enable(true);   // error: guardar el registro
 
@@ -160,7 +172,7 @@ int main(int, char **) {
         // ---- cabecera ----
         gfx::text(gfx::Title, 60, 28, C_WHITE, "MTP2");
         int tx = 60 + gfx::text_w(gfx::Title, "MTP2") + 22;
-        gfx::text(gfx::Body, tx, 44, C_TEXT2, "Transferencia USB para Switch 2");
+        gfx::text(gfx::Body, tx, 44, C_TEXT2, "Transferencia USB para " CONSOLE_NAME);
         gfx::text(gfx::Small, tx, 74, C_TEXT3, "USBS2 " APP_VER);
         if (safe) {
             int w = gfx::text_w(gfx::Small, "MODO SEGURO") + 24;
@@ -184,7 +196,7 @@ int main(int, char **) {
             gfx::text(gfx::Small, 116, 160, C_TEXT3, connected ? "CONECTADO" : "ESPERANDO");
             gfx::text(gfx::Big, 90, 188, C_WHITE, connected ? (strncmp(line, "Cable", 5) == 0 ? "Cable conectado, esperando al PC" : "Conectado al PC") : "Conecta el cable USB al PC", 760);
             snprintf(a, sizeof(a), "%s", mtp::link_name());
-            gfx::text(gfx::Body, 90, 238, C_TEXT2, connected ? a : "La consola aparecerá como \"Switch 2 (USBS2)\"");
+            gfx::text(gfx::Body, 90, 238, C_TEXT2, connected ? a : "La consola aparecerá como \"" CONSOLE_NAME " (USBS2)\"");
             fmt_size(b, sizeof(b), bytes);
             mtp::Progress px;
             mtp::progress(&px);

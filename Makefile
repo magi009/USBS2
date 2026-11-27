@@ -8,7 +8,14 @@ $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/de
 endif
 
 TOPDIR ?= $(CURDIR)
+
+# PLATFORM=switch2 (por defecto, libounce) o PLATFORM=switch1 (libnx: Switch V1/V2, Lite y OLED)
+PLATFORM ?= switch2
+ifeq ($(PLATFORM),switch1)
+include $(DEVKITPRO)/libnx/switch_rules
+else
 include $(DEVKITPRO)/libounce/switch2_rules
+endif
 
 #---------------------------------------------------------------------------------
 # TARGET is the name of the output
@@ -38,12 +45,18 @@ include $(DEVKITPRO)/libounce/switch2_rules
 #   of a homebrew executable (.nro). This is intended to be used for sysmodules.
 #   NACP building is skipped as well.
 #---------------------------------------------------------------------------------
-APP_TITLE	:=	USBS2
 APP_AUTHOR	:=	USBS2
-APP_VERSION	:=	1.10.0
+APP_VERSION	:=	1.11.0
 
+ifeq ($(PLATFORM),switch1)
+APP_TITLE	:=	USBS2 (Switch)
+TARGET		:=	USBS2-Switch1
+BUILD		:=	build-switch1
+else
+APP_TITLE	:=	USBS2
 TARGET		:=	USBS2
 BUILD		:=	build
+endif
 SOURCES		:=	source
 DATA		:=	data
 INCLUDES	:=	include
@@ -52,7 +65,11 @@ INCLUDES	:=	include
 #---------------------------------------------------------------------------------
 # options for code generation
 #---------------------------------------------------------------------------------
+ifeq ($(PLATFORM),switch1)
+ARCH	:=	-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+else
 ARCH	:=	$(SWITCH2_CPU) -mtp=soft -fPIE
+endif
 
 CFLAGS	:=	-g -Wall -O2 -fno-omit-frame-pointer -ffunction-sections \
 			$(ARCH) $(DEFINES)

@@ -1,4 +1,4 @@
-# USBS2 – Transferencia local por USB (MTP) para Switch 2
+# USBS2 – Transferencia local por USB (MTP) para Switch 2 y Switch
 
 Al abrir `USBS2.nro` arranca el modo MTP de inmediato, sin menús. Conecta el cable USB‑C al PC y en el Explorador de Windows (o en Android File Transfer/OpenMTP en Mac, o gvfs/KDE en Linux) aparece **"Switch 2"** con 3 unidades:
 
@@ -13,7 +13,15 @@ Puedes copiar, pegar, borrar, renombrar, mover y crear carpetas. En las partidas
 Probado en Switch 2 con firmware 23.0.1 y KaiHEN.
 
 ## Descargar
-La última compilación está siempre en **Releases → latest** (`USBS2.nro`).
+La última compilación está siempre en **Releases → latest**:
+
+| Consola | Archivo |
+|---|---|
+| Switch 2 (KaiHEN) | `USBS2.nro` |
+| Switch original V1/V2, Lite y OLED (Atmosphère, firmware 5.0.0 o superior) | `USBS2-Switch1.nro` (en el PC aparece como "Switch (USBS2)") |
+
+En Switch original abre la app con un juego en lugar del álbum (modo aplicación) si quieres más memoria; también funciona desde el álbum.
+En Switch original, USB 3 se activa con Atmosphère: en `atmosphere/config/system_settings.ini`, sección `[usb]`, pon `usb30_force_enabled = u8!0x1` y reinicia.
 
 ## Instalar y usar
 1. Copia `USBS2.nro` a `sdmc:/switch/` y ábrela desde el Homebrew Launcher.
