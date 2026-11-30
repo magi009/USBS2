@@ -923,22 +923,29 @@ static bool create_object(const Cmd &c, u32 st, u32 parent_h, const std::string 
         touch_save(parent);
     }
     if (fmt != FMT_Association && size >= 0x100000000ULL) {
-        // ¿Admite la micro archivos de 4 GB o más? (FAT32 no). Se prueba reservando el tamaño.
+        // Archivo de 4 GB o más: primero mirar el espacio libre de verdad, y luego
+        // intentar reservarlo. Si la reserva falla por otro motivo, NO se rechaza la
+        // copia: se recibe sin reservar y, si la micro no lo admite, fallará al escribir.
+        struct statvfs vs;
+        u64 free_b = 0;
+        bool have_free = statvfs(path.c_str(), &vs) == 0 || statvfs("sdmc:/", &vs) == 0;
+        if (have_free) free_b = (u64)vs.f_bavail * vs.f_frsize;
+        if (have_free && free_b < size) {
+            log_write("mtp: sin espacio para %s: necesita %llu, libre %llu", path.c_str(), (unsigned long long)size, (unsigned long long)free_b);
+            notice("No hay espacio: %s necesita %.2f GB y quedan %.2f GB", name.c_str(), size / 1073741824.0, free_b / 1073741824.0);
+            return send_response(c.tid, RC_StoreFull);
+        }
         u64 t = now_ns();
         int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        int e_open = fd < 0 ? errno : 0;
         bool fits = fd >= 0 && ftruncate(fd, (off_t)size) == 0;
-        int e = errno;
+        int e = fd < 0 ? e_open : (fits ? 0 : errno);
         if (fd >= 0) close(fd);
-        log_debug("mtp: reservar %llu bytes: %s en %llu ms", (unsigned long long)size, fits ? "ok" : "fallo", (unsigned long long)((now_ns() - t) / 1000000));
+        log_write("mtp: reservar %llu bytes para %s: %s (errno %d, libre %llu, %llu ms)", (unsigned long long)size, path.c_str(),
+                  fits ? "ok" : "fallo", e, (unsigned long long)free_b, (unsigned long long)((now_ns() - t) / 1000000));
         g_send.presized = fits;
         if (fits) journal_set(path, size);
-        if (!fits) {
-            unlink(path.c_str());
-            log_write("mtp: %s (%llu bytes) no cabe: errno %d", path.c_str(), (unsigned long long)size, e);
-            if (e == ENOSPC) notice("No hay espacio para %s", name.c_str());
-            else notice("La micro SD no admite archivos de 4 GB o más (¿FAT32?): %s", name.c_str());
-            return send_response(c.tid, e == ENOSPC ? RC_StoreFull : 0xA809 /* Object_Too_Large */);
-        }
+        else unlink(path.c_str());   // se recibirá sin reservar
     }
     u32 h = handle_for(st, parent.save, rel, parent_h);
     if (fmt != FMT_Association) {
@@ -1069,7 +1076,10 @@ static bool op_send_object(const Cmd &c) {
     }
     if (o) touch_save(*o);
     set_status("Conectado al PC");
-    if (werr) notice("Error al escribir %s en la micro SD (¿llena?)", g_send.path.c_str());
+    if (werr) {
+        if (written >= 0xFFFFFFFFULL) notice("La micro SD no admite archivos de 4 GB o más (¿FAT32?): %s", base_name(g_send.path).c_str());
+        else notice("Error al escribir %s en la micro SD", base_name(g_send.path).c_str());
+    }
     if (!ok && !g_aborted) {
         // se cortó el USB a mitad: no dejar un archivo a medias que parezca completo
         unlink(g_send.path.c_str());
