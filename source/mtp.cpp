@@ -938,6 +938,12 @@ static bool create_object(const Cmd &c, u32 st, u32 parent_h, const std::string 
         u64 t = now_ns();
         int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
         int e_open = fd < 0 ? errno : 0;
+        if (fd < 0) {
+            // No se puede ni crear el archivo: rechazar ya, antes de que el PC mande los datos.
+            log_write("mtp: no se puede crear %s (errno %d, nombre de %u bytes)", path.c_str(), e_open, (unsigned)name.size());
+            notice("No se pudo crear el archivo (error %d). Prueba con un nombre más corto: %s", e_open, name.c_str());
+            return send_response(c.tid, RC_GeneralError);
+        }
         bool fits = fd >= 0 && ftruncate(fd, (off_t)size) == 0;
         int e = fd < 0 ? e_open : (fits ? 0 : errno);
         if (fd >= 0) close(fd);
@@ -1032,6 +1038,11 @@ static bool op_send_object(const Cmd &c) {
     clear_interrupted();
     int fd = open(g_send.path.c_str(), O_WRONLY | O_CREAT | (g_send.presized ? 0 : O_TRUNC), 0666);
     bool werr = fd < 0;
+    if (werr) {
+        int e = errno;
+        log_write("mtp: no se puede abrir %s para escribir (errno %d)", g_send.path.c_str(), e);
+        notice("No se pudo crear el archivo (error %d). Prueba con un nombre más corto: %s", e, base_name(g_send.path).c_str());
+    }
     if (fd < 0) log_write("mtp: SendObject: no se pudo crear %s (errno %d)", g_send.path.c_str(), errno);
     else log_debug("mtp: SendObject -> %s", g_send.path.c_str());
     // Reservar el tamaño final de una vez: la micro no tiene que ir agrandando el archivo.

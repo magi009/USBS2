@@ -46,7 +46,7 @@ endif
 #   NACP building is skipped as well.
 #---------------------------------------------------------------------------------
 APP_AUTHOR	:=	USBS2
-APP_VERSION	:=	1.11.1
+APP_VERSION	:=	1.11.2
 
 ifeq ($(PLATFORM),switch1)
 APP_TITLE	:=	USBS2 (Switch)
