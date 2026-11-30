@@ -475,6 +475,47 @@ static std::string safe_name(const std::string &in) {
     return r.empty() ? std::string("_") : r;
 }
 
+// Versión solo ASCII de un nombre, para cuando la micro rechaza (ENOENT) un nombre con
+// caracteres no ASCII. Guiones y comillas tipográficas pasan a sus equivalentes, se quitan
+// las tildes y lo demás se cambia por '_'.
+static std::string ascii_name(const std::string &in) {
+    std::u16string u = utf8_to_16(in);
+    std::string o;
+    for (char16_t c : u) {
+        if (c < 0x80) { o.push_back((char)c); continue; }
+        switch (c) {
+        case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2015: case 0x2212: o += '-'; break;
+        case 0x2018: case 0x2019: case 0x201A: case 0x201B: case 0x2032: case 0x00B4: o += '\''; break;
+        case 0x201C: case 0x201D: case 0x201E: o += '\''; break;
+        case 0x2026: o += "..."; break;
+        case 0x2122: case 0x00AE: case 0x00A9: break;               // ™ ® ©
+        case 0x00A0: case 0x2009: case 0x200A: case 0x202F: o += ' '; break;
+        case 0x00E1: case 0x00E0: case 0x00E2: case 0x00E4: case 0x00E3: case 0x00E5: o += 'a'; break;
+        case 0x00C1: case 0x00C0: case 0x00C2: case 0x00C4: case 0x00C3: case 0x00C5: o += 'A'; break;
+        case 0x00E9: case 0x00E8: case 0x00EA: case 0x00EB: o += 'e'; break;
+        case 0x00C9: case 0x00C8: case 0x00CA: case 0x00CB: o += 'E'; break;
+        case 0x00ED: case 0x00EC: case 0x00EE: case 0x00EF: o += 'i'; break;
+        case 0x00CD: case 0x00CC: case 0x00CE: case 0x00CF: o += 'I'; break;
+        case 0x00F3: case 0x00F2: case 0x00F4: case 0x00F6: case 0x00F5: o += 'o'; break;
+        case 0x00D3: case 0x00D2: case 0x00D4: case 0x00D6: case 0x00D5: o += 'O'; break;
+        case 0x00FA: case 0x00F9: case 0x00FB: case 0x00FC: o += 'u'; break;
+        case 0x00DA: case 0x00D9: case 0x00DB: case 0x00DC: o += 'U'; break;
+        case 0x00F1: o += 'n'; break;
+        case 0x00D1: o += 'N'; break;
+        case 0x00E7: o += 'c'; break;
+        case 0x00C7: o += 'C'; break;
+        default: o += '_'; break;
+        }
+    }
+    while (!o.empty() && (o.back() == ' ' || o.back() == '.')) o.pop_back();
+    return o.empty() ? std::string("_") : o;
+}
+
+static bool has_non_ascii(const std::string &s) {
+    for (unsigned char ch : s) if (ch >= 0x80) return true;
+    return false;
+}
+
 static std::string mtp_date(time_t t) {
     if (t == 0) return "";
     char b[32];
@@ -890,7 +931,7 @@ static void set_interrupted(const std::string &name) {
 
 // Crea el archivo/carpeta pedido por SendObjectInfo o SendObjectPropList y responde.
 static bool create_object(const Cmd &c, u32 st, u32 parent_h, const std::string &name_in, u16 fmt, u64 size) {
-    const std::string name = name_in.empty() ? name_in : safe_name(name_in);
+    std::string name = name_in.empty() ? name_in : safe_name(name_in);
     g_send.pending = false;
     g_send.presized = false;
     if (name.empty() || name.find('/') != std::string::npos) return send_response(c.tid, RC_NoValidObjectInfo);
@@ -918,10 +959,35 @@ static bool create_object(const Cmd &c, u32 st, u32 parent_h, const std::string 
         log_write("mtp: nombre corregido '%s' (antes con caracter invalido; borrar el viejo: %s)", name.c_str(), r == 0 ? "borrado" : "no estaba");
     }
 
-    if (fmt == FMT_Association) {
-        if (mkdir(path.c_str(), 0777) != 0 && errno != EEXIST) return send_response(c.tid, RC_AccessDenied);
-        touch_save(parent);
+    // ¿Acepta la micro este nombre? (En Switch 2 se ha visto ENOENT con "–" y otros
+    // caracteres no ASCII.) Si no, se usa la versión ASCII.
+    auto try_create = [&](const std::string &p) -> int {
+        if (fmt == FMT_Association) return (mkdir(p.c_str(), 0777) == 0 || errno == EEXIST) ? 0 : errno;
+        int fd = open(p.c_str(), O_WRONLY | O_CREAT, 0666);
+        if (fd < 0) return errno;
+        close(fd);
+        return 0;
+    };
+    int ce = try_create(path);
+    if (ce == ENOENT && has_non_ascii(name)) {
+        std::string an = ascii_name(name);
+        std::string ap = (pp.empty() || pp.back() == '/') ? pp + an : pp + "/" + an;
+        int ce2 = try_create(ap);
+        log_write("mtp: la micro rechazo '%s' (errno %d); se usa '%s': %s", name.c_str(), ce, an.c_str(), ce2 == 0 ? "ok" : "tambien falla");
+        if (ce2 == 0) {
+            notice("Nombre cambiado (caracteres no admitidos): %s", an.c_str());
+            name = an;
+            rel = join(parent.rel, name);
+            path = ap;
+            ce = 0;
+        }
     }
+    if (ce != 0) {
+        log_write("mtp: no se puede crear %s (errno %d, nombre de %u bytes)", path.c_str(), ce, (unsigned)name.size());
+        notice("No se pudo crear %s (error %d)", name.c_str(), ce);
+        return send_response(c.tid, fmt == FMT_Association ? RC_AccessDenied : RC_GeneralError);
+    }
+    if (fmt == FMT_Association) touch_save(parent);
     if (fmt != FMT_Association && size >= 0x100000000ULL) {
         // Archivo de 4 GB o más: primero mirar el espacio libre de verdad, y luego
         // intentar reservarlo. Si la reserva falla por otro motivo, NO se rechaza la
