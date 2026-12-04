@@ -675,7 +675,7 @@ static bool op_device_info(const Cmd &c) {
     // Mismo conjunto que anuncia libhaze (Sphaira), que funciona con el Explorador de
     // Windows. Windows cambia su forma de copiar según lo que se anuncia aquí.
     w.a16({OP_GetDeviceInfo, OP_OpenSession, OP_CloseSession, OP_GetStorageIDs, OP_GetStorageInfo,
-           OP_GetObjectHandles, OP_GetObjectInfo, OP_GetObject, OP_SendObjectInfo, OP_SendObject,
+           OP_GetObjectHandles, OP_GetObjectInfo, OP_GetObject, OP_GetPartialObject, OP_SendObjectInfo, OP_SendObject,
            OP_DeleteObject, OP_GetObjectPropsSupported, OP_GetObjectPropDesc, OP_GetObjectPropValue,
            OP_SetObjectPropValue, OP_GetObjectPropList, OP_SendObjectPropList});
     w.a16({});
