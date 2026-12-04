@@ -87,6 +87,8 @@ static bool g_session = false;
 // un archivo no hay límite: Windows puede tardar en tener los datos listos.)
 static constexpr u32 IO_TIMEOUT_MS = 30000;
 static bool g_aborted = false;          // la operación en curso fue cancelada por el PC
+static u32 g_op_writes0 = 0;            // escrituras al PC hechas al empezar la operación
+static bool g_in_stuck = false;         // el PC no leyó NADA en esta operación: canal atascado
 static u8 g_pending_cmd[32];            // comando que llegó en mitad de una fase de datos
 static u32 g_pending_len = 0;
 // Canal PC -> consola: SIEMPRE hay varias lecturas publicadas (cola de 3). Mientras
@@ -537,12 +539,24 @@ static bool looks_like_command(const u8 *b, u32 got) {
     return got >= 12 && got <= 32 && rd32(b) == got && rd16(b + 4) == CT_COMMAND;
 }
 
+// El PC dejó de leer. Si en toda la operación no leyó ni un byte, el canal
+// consola -> PC está atascado (pasa tras una cancelación) y no se arregla solo:
+// hay que reconectar el USB.
+static void note_write_stall() {
+    if (usb::writes_done() == g_op_writes0) {
+        g_in_stuck = true;
+        log_write("mtp: el PC no leyo nada en %u s: canal atascado, se reconectara el USB", IO_TIMEOUT_MS / 1000);
+    } else {
+        log_write("mtp: cancelado: el PC dejo de leer %u s", IO_TIMEOUT_MS / 1000);
+    }
+}
+
 // Escribe y traduce el estado: false solo si el USB murió; si el PC no lee
 // (canceló), marca g_aborted y devuelve true.
 static bool usb_write(const void *b, u32 n) {
     if (g_aborted) return true;
     usb::Status st = usb::write(b, n, IO_TIMEOUT_MS);
-    if (st == usb::Status::Timeout) { g_aborted = true; log_write("mtp: cancelado: el PC dejo de leer %u s", IO_TIMEOUT_MS / 1000); return true; }
+    if (st == usb::Status::Timeout) { g_aborted = true; note_write_stall(); return true; }
     return st == usb::Status::Ok;
 }
 
@@ -819,7 +833,7 @@ static bool stream_file(const Cmd &c, const std::string &path, u64 offset, u64 l
         u32 nn = left ? fill(nxt, 0) : 0; // lee de la micro mientras el USB envía
         usb::Status st = usb::end_write(IO_TIMEOUT_MS);
         if (st == usb::Status::Error) { dead = true; break; }
-        if (st == usb::Status::Timeout) { g_aborted = true; log_write("mtp: cancelado: el PC dejo de leer %u s", IO_TIMEOUT_MS / 1000); break; }
+        if (st == usb::Status::Timeout) { g_aborted = true; note_write_stall(); break; }
         g_bytes += n;
         g_px_done += first ? n - 12 : n;
         first = false;
@@ -1367,6 +1381,8 @@ static bool op_refs(const Cmd &c) {
 
 static bool dispatch(const Cmd &c) {
     g_aborted = false;
+    g_in_stuck = false;
+    g_op_writes0 = usb::writes_done();
     g_cur_op = c.code;
     if (c.code != OP_GetObjectPropValue && c.code != OP_GetObjectInfo)
         log_debug("mtp: op 0x%04X tid %u p0 0x%X", c.code, c.tid, c.np ? c.p[0] : 0);
@@ -1432,6 +1448,7 @@ static void session_loop() {
         c.np = std::min<int>((int)(got - 12) / 4, 5);
         for (int i = 0; i < c.np; i++) c.p[i] = rd32(g_cmd + 12 + 4 * i);
         if (!dispatch(c)) return;
+        if (g_in_stuck) return; // thread_main reconecta
     }
 }
 
@@ -1444,9 +1461,17 @@ static void thread_main(void *) {
         log_write("mtp: cable conectado (paquete max %u)", usb::max_packet());
         rx_reset();
         session_loop();
-        usb::cancel_all();
+        bool stuck = g_in_stuck;
+        g_in_stuck = false;
+        if (stuck) {
+            set_status("Reconectando USB...");
+            notice("El PC dejó de responder: reconectando el USB");
+            usb::reconnect();
+        } else {
+            usb::cancel_all();
+        }
         rx_reset();
-        log_write("mtp: sesion USB terminada (cable desconectado o error USB)");
+        log_write(stuck ? "mtp: sesion reiniciada (reconexion)" : "mtp: sesion USB terminada (cable desconectado o error USB)");
         g_session = false;
         g_send.pending = false;
         saves::unmount_all();

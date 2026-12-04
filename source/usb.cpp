@@ -267,6 +267,9 @@ static void update_max_packet() {
 }
 
 // Una transferencia en curso por endpoint (como mucho).
+static u32 g_writes_done = 0; // escrituras al PC terminadas (para ver si el canal de salida se atasco)
+u32 writes_done() { return g_writes_done; }
+
 struct Pending { UsbDsEndpoint *ep; void *buf; u32 size; u32 urb; bool active; bool is_read; };
 static Pending g_rd = {}, g_wr = {};
 
@@ -325,6 +328,7 @@ static Status finish(Pending &p, u32 *out, u32 timeout_ms) {
         for (u32 i = 0; i < lim; i++) snprintf(hex + 3 * i, 4, "%02X ", b[i]);
         log_write("    usb %s %u de %u bytes (urb %u): %s", p.is_read ? "LEE" : "ESCRIBE", done, p.size, p.urb, hex);
     }
+    if (!p.is_read && done) g_writes_done++;
     if (out) *out = done;
     return Status::Ok;
 }
@@ -498,5 +502,19 @@ Status write(const void *buf, u32 size, u32 timeout_ms) {
 }
 
 void cancel_all() { cancel(g_rd); cancel(g_wr); rx_stop(); }
+
+// Desconecta y vuelve a conectar el USB por software (como sacar y meter el
+// cable): el PC vuelve a detectar la consola desde cero. Sirve cuando el canal
+// consola -> PC queda atascado y el PC ya no lee nada.
+void reconnect() {
+    cancel_all();
+    g_where = "Disable";
+    Result a = usbDsDisable();
+    svcSleepThread(500'000'000ULL);
+    g_where = "Enable";
+    Result b = usbDsEnable();
+    g_cancel_req = false;
+    log_write("    usb: reconexion por software (Disable 0x%X, Enable 0x%X)", a, b);
+}
 
 } // namespace usb

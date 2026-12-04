@@ -22,6 +22,8 @@ Status end_read(u32 *out, u32 timeout_ms = 0);
 bool begin_write(const void *buf, u32 size);
 Status end_write(u32 timeout_ms = 0);
 void cancel_all();
+void reconnect();      // desconectar y reconectar por software
+u32 writes_done();     // escrituras al PC completadas hasta ahora
 
 // Cola de lecturas PC -> consola: varias lecturas publicadas a la vez.
 bool rx_start(void *const *bufs, int n, u32 size, int post = -1);   // post: cuántos publicar ya (-1 = todos)
