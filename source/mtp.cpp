@@ -690,7 +690,7 @@ static bool op_device_info(const Cmd &c) {
     // Windows. Windows cambia su forma de copiar según lo que se anuncia aquí.
     w.a16({OP_GetDeviceInfo, OP_OpenSession, OP_CloseSession, OP_GetStorageIDs, OP_GetStorageInfo,
            OP_GetObjectHandles, OP_GetObjectInfo, OP_GetObject, OP_GetPartialObject, OP_SendObjectInfo, OP_SendObject,
-           OP_DeleteObject, OP_GetObjectPropsSupported, OP_GetObjectPropDesc, OP_GetObjectPropValue,
+           OP_DeleteObject, OP_MoveObject, OP_GetObjectPropsSupported, OP_GetObjectPropDesc, OP_GetObjectPropValue,
            OP_SetObjectPropValue, OP_GetObjectPropList, OP_SendObjectPropList});
     w.a16({});
     w.a16({});
@@ -1197,17 +1197,43 @@ static bool op_move(const Cmd &c) {
         dst_parent = 0;
         if (dst_st == STOR_SV) return send_response(c.tid, RC_AccessDenied);
     }
-    // solo dentro de la misma unidad (y de la misma partida)
-    if (dst.storage != op->storage || dst.save != op->save) return send_response(c.tid, RC_OperationNotSupported);
+    // "Tarjeta SD" y "Homebrew" son la misma micro SD: se puede mover entre ellas.
+    auto on_sd = [](u32 st) { return st == STOR_SD || st == STOR_HB; };
+    bool cross = dst.storage != op->storage && on_sd(dst.storage) && on_sd(op->storage);
+    // si no, solo dentro de la misma unidad (y de la misma partida)
+    if (!cross && (dst.storage != op->storage || dst.save != op->save)) return send_response(c.tid, RC_OperationNotSupported);
     std::string from, base;
-    if (!full_path(*op, from) || !base_path(op->storage, op->save, base)) return send_response(c.tid, RC_GeneralError);
+    if (!full_path(*op, from) || !base_path(dst.storage, dst.save, base)) return send_response(c.tid, RC_GeneralError);
     std::string new_rel = join(dst.rel, obj_name(*op));
     std::string old_rel = op->rel;
-    if (rename(from.c_str(), (base + new_rel).c_str()) != 0) return send_response(c.tid, RC_AccessDenied);
+    std::string to = base + new_rel;
+    set_status("Moviendo %s", obj_name(*op).c_str());
+    int rc = rename(from.c_str(), to.c_str());
+    log_write("mtp: mover %s -> %s: %s", from.c_str(), to.c_str(), rc == 0 ? "OK" : strerror(errno));
+    if (rc != 0) return send_response(c.tid, RC_AccessDenied);
+    if (cross) {
+        // cambia de unidad: el objeto y todo lo que tenga dentro conservan su número
+        u32 old_st = op->storage;
+        std::string pre = old_rel + "/";
+        for (u32 i = 0; i < g_objs.size(); i++) {
+            Obj &o = g_objs[i];
+            if (o.storage != old_st || o.save != -1) continue;
+            if (o.rel == old_rel || o.rel.compare(0, pre.size(), pre) == 0) {
+                g_keys.erase(key_of(o.storage, o.save, o.rel));
+                o.storage = dst.storage;
+                o.rel = new_rel + o.rel.substr(old_rel.size());
+                g_keys[key_of(o.storage, o.save, o.rel)] = i + 1;
+            }
+        }
+        if (Obj *o2 = get_obj(c.p[0])) o2->parent = dst_parent;
+        set_status("Conectado al PC");
+        return send_response(c.tid, RC_OK);
+    }
     Obj copy = *op;
     reparent_paths(copy, old_rel, new_rel);
     if (Obj *o2 = get_obj(c.p[0])) o2->parent = dst_parent;
     touch_save(copy);
+    set_status("Conectado al PC");
     return send_response(c.tid, RC_OK);
 }
 

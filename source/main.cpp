@@ -15,7 +15,7 @@
 #include "usb.h"
 #include "saves.h"
 
-#define APP_VER "1.11.5"
+#define APP_VER "1.11.6"
 #ifdef __SWITCH2__
 #define CONSOLE_NAME "Switch 2"
 #else
