@@ -60,3 +60,17 @@ jobs:
             USBS2-Switch1.elf
             usbprobe.nro
             splittest.nro
+      - name: Publicar version con etiqueta (v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: USBS2 ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, 'beta') }}
+          body_path: notas/${{ github.ref_name }}.md
+          files: |
+            USBS2.nro
+            USBS2.elf
+            USBS2-Switch1.nro
+            USBS2-Switch1.elf
+            splittest.nro
